@@ -1,0 +1,249 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  LayoutDashboard, 
+  CheckSquare, 
+  Settings, 
+  Bell, 
+  User, 
+  Search, 
+  Plus, 
+  Trash2, 
+  Clock, 
+  Calendar,
+  BarChart3,
+  Moon,
+  Sun,
+  LogOut,
+  X,
+  Shield,
+  UserCheck,
+  Activity,
+  ChevronRight,
+  AlertTriangle,
+  Scan,
+  Wifi,
+  Cpu,
+  Map as MapIcon,
+  Eye,
+  Lock,
+  RefreshCw,
+  Zap,
+  ListFilter,
+  FileText
+} from 'lucide-react';
+
+/**
+ * CONFIGURATION
+ * Provide your Gemini API Key here or via environment variables.
+ */
+const API_KEY = ""; 
+const MODEL_NAME = "gemini-2.5-flash-preview-09-2025";
+
+/**
+ * ErrorBoundary Component
+ * Captures UI and API failures to maintain terminal stability.
+ */
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError(error) { return { hasError: true }; }
+  componentDidCatch(error, errorInfo) {
+    console.error("Derrick's Security Console Error:", error, errorInfo);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-screen bg-[#050505] text-white p-6 text-center font-mono">
+          <div className="bg-zinc-900 border border-red-900/50 p-8 rounded-2xl shadow-2xl max-w-md w-full">
+            <AlertTriangle size={48} className="text-red-600 mx-auto mb-4" />
+            <h2 className="text-2xl font-black uppercase tracking-tighter mb-4 italic">System Critical Failure</h2>
+            <p className="text-zinc-400 mb-6 text-sm text-left font-mono">
+              UNHANDLED_EXCEPTION: The scanner engine encountered a fatal error. 
+              Logs have been encrypted and stored.
+            </p>
+            <button 
+              onClick={() => window.location.reload()} 
+              className="w-full py-3 bg-red-600 text-white rounded font-black hover:bg-red-700 transition-all uppercase text-xs tracking-[0.2em] italic shadow-lg shadow-red-600/20"
+            >
+              Reboot Security Terminal
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState('overview');
+  const [isDarkMode, setIsDarkMode] = useState(true);
+  const [currentTime, setCurrentTime] = useState(new Date().toLocaleTimeString());
+  const [viewMode, setViewMode] = useState('hud'); // 'hud' or 'scanner'
+  
+  // Security Scanning State
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanResult, setScanResult] = useState(null);
+  const [scanError, setScanError] = useState(null);
+  const [scanHistory, setScanHistory] = useState([]);
+  const [cameraFacing, setCameraFacing] = useState('environment');
+  const [stream, setStream] = useState(null);
+
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+
+  // Household Roster based on Smallcanyon/Isaac/Attene family
+  const authorizedPersonnel = [
+    { name: "Ursula Smallcanyon", role: "Primary Admin / Mom", status: "In Residence" },
+    { name: "Nazhoni Isaac", role: "Oldest Daughter", status: "In Residence" },
+    { name: "Shondiin", role: "Daughter", status: "In Residence" },
+    { name: "Illona", role: "Youngest Daughter", status: "In Residence" },
+    { name: "Nick Nathaniel Isaac", role: "Oldest Son", status: "Away" },
+    { name: "Isaiah Attene", role: "Son", status: "In Residence" },
+    { name: "Matthew Attene", role: "Youngest Son", status: "In Residence" },
+    { name: "Peter Wilson", role: "Security Personnel", status: "Away" }
+  ];
+
+  // Real-time Clock
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date().toLocaleTimeString()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Camera Management
+  useEffect(() => {
+    if (viewMode === 'scanner') {
+      const startCamera = async () => {
+        try {
+          const newStream = await navigator.mediaDevices.getUserMedia({
+            video: { 
+              facingMode: cameraFacing, 
+              width: { ideal: 1920 }, 
+              height: { ideal: 1080 } 
+            }
+          });
+          setStream(newStream);
+          if (videoRef.current) videoRef.current.srcObject = newStream;
+        } catch (err) {
+          setScanError("CAMERA_HARDWARE_FAILURE");
+        }
+      };
+      startCamera();
+    } else {
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        setStream(null);
+      }
+    }
+    return () => {
+      if (stream) stream.getTracks().forEach(track => track.stop());
+    };
+  }, [viewMode, cameraFacing]);
+
+  const toggleCamera = () => setCameraFacing(p => p === 'user' ? 'environment' : 'user');
+
+  /**
+   * Execute AI Detection via Gemini
+   */
+  const executeDetection = async () => {
+    if (!videoRef.current || isScanning) return;
+    setIsScanning(true);
+    setScanError(null);
+
+    try {
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0);
+      const base64Image = canvas.toDataURL('image/png').split(',')[1];
+
+      const prompt = `Act as Derrick's Security AI (OmniLens). Analyze this frame.
+      Identify: 
+      1. Subject Name (if it's a known resident: ${authorizedPersonnel.map(p => p.name).join(', ')}) or general category.
+      2. Risk Level: Low, Medium, or High.
+      3. Brief Professional Observation (1 sentence).
+      4. Visual Markers (3 specific details seen in frame).
+      5. Suggested Protocol Action.
+      
+      Response must be strict JSON: { 
+        "subject": "string", 
+        "risk": "Low/Med/High", 
+        "brief": "string", 
+        "findings": ["marker1", "marker2", "marker3"],
+        "action": "string"
+      }`;
+
+      // Retry logic with exponential backoff
+      let response;
+      for (let i = 0; i < 5; i++) {
+        try {
+          response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${API_KEY}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: "image/png", data: base64Image } }] }],
+              generationConfig: { responseMimeType: "application/json" }
+            })
+          });
+          if (response.ok) break;
+        } catch (e) {
+          if (i === 4) throw e;
+          await new Promise(r => setTimeout(r, Math.pow(2, i) * 1000));
+        }
+      }
+
+      if (!response || !response.ok) throw new Error("API_UNREACHABLE");
+      
+      const data = await response.json();
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      const parsed = JSON.parse(rawText);
+      
+      const entry = { 
+        ...parsed, 
+        id: Date.now(), 
+        time: new Date().toLocaleTimeString(),
+        timestamp: Date.now()
+      };
+      
+      setScanResult(entry);
+      setScanHistory(prev => [entry, ...prev].slice(0, 20));
+    } catch (err) {
+      setScanError("AI_DETECTION_OFFLINE: Verify API Key Configuration");
+      console.error(err);
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const stats = [
+    { label: 'Network Integrity', value: 'OPTIMAL', icon: Wifi, color: 'text-blue-500' },
+    { label: 'Security Level', value: 'DEFCON 5', icon: Shield, color: 'text-red-500' },
+    { label: 'Active Feeds', value: stream ? '1 LIVE' : '0 IDLE', icon: Activity, color: 'text-green-500' },
+    { label: 'Data Latency', value: '18ms', icon: Cpu, color: 'text-zinc-500' },
+  ];
+
+  return (
+    <div className={`flex h-screen ${isDarkMode ? 'bg-[#050505] text-white' : 'bg-slate-50 text-slate-900'} font-mono selection:bg-red-500/30 transition-colors duration-500 overflow-hidden`}>
+      
+      {/* Sidebar Navigation */}
+      <aside className={`w-72 border-r ${isDarkMode ? 'bg-zinc-900/20 border-zinc-800' : 'bg-white border-slate-200'} p-6 flex flex-col gap-8 z-20`}>
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-red-600 rounded flex items-center justify-center shadow-[0_0_20px_rgba(220,38,38,0.25)] ring-1 ring-red-400/20">
+            <Shield size={20} className="text-white" />
+          </div>
+          <div>
+            <span className="font-black uppercase tracking-tighter text-sm block leading-none italic">Derrick's</span>
+            <span className="text-[10px] text-zinc-500 uppercase tracking-widest font-bold">Security Suite</span>
+          </div>
+        </div>
+
+        <nav className="flex flex-col gap-1.5">
+          {[
+            { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+            { id: 'logs', label: 'Security Logs', icon: CheckSquare },
+            { id: 'analytics', label: 'Intelligence', icon: BarChart3 },
+            { id: 'settings', label: 'Configuration', icon:
